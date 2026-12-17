@@ -15,6 +15,9 @@ MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
 REASONING = os.environ.get("GROQ_REASONING", "medium")
 MAX_OUTPUT = 4096
 
+# 累計 token 用量（評估時用來比較兩種方法的成本）
+USAGE = {"calls": 0, "tokens": 0}
+
 
 def _client() -> Groq:
     # 金鑰從環境變數 GROQ_API_KEY 讀取（部署到 Streamlit Cloud 時放在 Secrets）
@@ -46,6 +49,8 @@ def chat_json(system: str, user: str, retries: int = 4) -> dict:
                 reasoning_effort=effort,
                 max_completion_tokens=MAX_OUTPUT,
             )
+            USAGE["calls"] += 1
+            USAGE["tokens"] += resp.usage.total_tokens
             return json.loads(resp.choices[0].message.content)
         except groq.RateLimitError as e:
             last_err = e
