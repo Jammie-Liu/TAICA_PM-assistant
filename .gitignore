@@ -2,3 +2,10 @@ __pycache__/
 data/
 .streamlit/secrets.toml
 .venv/
+
+# 真實會議紀錄與評估結果不推上 GitHub（含組員姓名與會議內容）
+test_data/eval/meeting*/
+eval/results/
+# 決議清單是真實專案資料，只留在雲端機器、不推上 GitHub
+test_data/existing_decision_list.md
+test_data/eval/*/docs/

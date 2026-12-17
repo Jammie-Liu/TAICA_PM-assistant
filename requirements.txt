@@ -1,3 +1,6 @@
+# 只裝 CPU 版 PyTorch（比 GPU 版小很多，避免 Streamlit Cloud 免費版記憶體／空間不夠）
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
 streamlit>=1.40
 groq>=0.30
 chromadb>=1.0
