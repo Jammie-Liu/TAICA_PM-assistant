@@ -1,0 +1,11 @@
+# 介面主題：帳簿綠＋淡格線，淺色底（使用情境：會後在筆電整理）
+[theme]
+base = "light"
+primaryColor = "#2E6A4E"
+backgroundColor = "#F7F8F5"
+secondaryBackgroundColor = "#ECEFEA"
+textColor = "#1D2620"
+font = "sans serif"
+
+[client]
+toolbarMode = "minimal"
