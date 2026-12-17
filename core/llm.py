@@ -5,6 +5,7 @@ Groq 計算每分鐘 tokens 時會把「輸入＋最大輸出長度」都算進�
 """
 import json
 import os
+import re
 import time
 
 import groq
@@ -31,6 +32,19 @@ def _retry_after(e: Exception, default: float) -> float:
         return default
 
 
+class QuotaExhausted(RuntimeError):
+    """Groq 免費額度用完，要等很久才會回補：直接告訴使用者，不要一直重試。"""
+
+
+def _wait_seconds(e: Exception) -> float:
+    """從錯誤訊息「Please try again in 18m33.6s」讀出要等幾秒。"""
+    m = re.search(r"try again in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?", str(e))
+    if not m or not any(m.groups()):
+        return 0.0
+    h, mi, se = (float(x) if x else 0.0 for x in m.groups())
+    return h * 3600 + mi * 60 + se
+
+
 def chat_json(system: str, user: str, retries: int = 4) -> dict:
     """送出提示並把回覆解析成 dict。
     - 速率限制（429）：照 Groq 指定的秒數等待後重試
@@ -54,6 +68,10 @@ def chat_json(system: str, user: str, retries: int = 4) -> dict:
             return json.loads(resp.choices[0].message.content)
         except groq.RateLimitError as e:
             last_err = e
+            wait = _wait_seconds(e)
+            if wait > 70:  # 每天額度用完（不是每分鐘的限制），等不到，直接結束
+                raise QuotaExhausted(
+                    f"Groq 免費額度已用完，約 {wait / 60:.0f} 分鐘後才能再使用。") from e
             time.sleep(_retry_after(e, 20))
         except groq.BadRequestError as e:
             # 通常是「思考」用掉太多輸出額度，JSON 沒寫完 → 改成少思考再試；已經是少思考仍失敗就放棄
