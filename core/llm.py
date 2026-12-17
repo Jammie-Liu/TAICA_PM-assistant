@@ -6,6 +6,8 @@ import time
 from groq import Groq
 
 MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
+# gpt-oss 會先「思考」再回答；思考太多會把輸出額度用完、JSON 被截斷，所以限制思考量並放大輸出上限
+REASONING = os.environ.get("GROQ_REASONING", "medium")
 
 
 def _client() -> Groq:
@@ -23,7 +25,9 @@ def chat_json(system: str, user: str, retries: int = 3, wait: float = 5.0) -> di
                 messages=[{"role": "system", "content": system},
                           {"role": "user", "content": user}],
                 response_format={"type": "json_object"},
-                temperature=0.2,
+                temperature=0,
+                reasoning_effort=REASONING,
+                max_completion_tokens=8192,
             )
             return json.loads(resp.choices[0].message.content)
         except Exception as e:  # noqa: BLE001 - 任何錯誤都重試

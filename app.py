@@ -2,7 +2,7 @@
 import streamlit as st
 
 from core import storage
-from core.agent import RECORD_TYPES, step0_plan
+from core.agent import RECORD_TYPES, run_steps_1_to_3, step0_plan
 
 st.set_page_config(page_title="專案需求整理助手", page_icon="📋", layout="wide")
 st.title("📋 專案需求整理助手")
@@ -96,4 +96,35 @@ with tab_run:
     if st.session_state.get("plan_confirmed"):
         c = st.session_state.confirmed
         st.success(f"計畫已確認：{RECORD_TYPES[c['record_type']]}路線，共 {len(c['plan'])} 步")
-        st.caption("下一步（Step 1–3 需求抽取）將在明天加入")
+        if st.button("Step 1–3：切段 → 抽需求 → 驗證出處", type="primary"):
+            with st.spinner("AI 正在整理紀錄…（長紀錄會分段處理，請稍候）"):
+                st.session_state.result = run_steps_1_to_3(
+                    st.session_state.record, c["record_type"],
+                    storage.background_text(project), c["plan"])
+
+    res = st.session_state.get("result")
+    if res and st.session_state.get("plan_confirmed"):
+        for err in res["errors"]:
+            st.warning(err)
+
+        with st.expander(f"Step 1：議題重點（{len(res['segments'])} 個議題）"):
+            for seg in res["segments"]:
+                st.markdown(f"**{seg.get('topic', '')}**")
+                for pt in seg.get("points", []):
+                    st.markdown(f"- {pt}")
+
+        reqs = res["requirements"]
+        n_ok = sum(r["status"] == "已驗證" for r in reqs)
+        st.markdown(f"### 需求清單（{len(reqs)} 條，已驗證 {n_ok}、待確認 {len(reqs) - n_ok}）")
+        st.dataframe(
+            [{"編號": r["id"], "描述": r.get("description", ""), "原文出處": r.get("quote", ""),
+              "驗證狀態": ("✅ " if r["status"] == "已驗證" else "⚠️ ") + r["status"],
+              "比對分數": r["match_score"], "使用者角色": r.get("user_role", ""),
+              "目的": r.get("purpose", "")} for r in reqs],
+            hide_index=True, width="stretch")
+
+        if res["open_questions"]:
+            st.markdown("### 下次會議要確認的事")
+            for q in res["open_questions"]:
+                st.markdown(f"- {q.get('question', '')}　<small>（原文：{q.get('quote', '')}）</small>",
+                            unsafe_allow_html=True)
