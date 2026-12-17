@@ -127,7 +127,8 @@ STEP6_SYSTEM = """你是協助新手 PM 準備下次會議的助理。請參考�
 
 
 def step6_gaps(reqs: list[dict], mkb: KnowledgeBase) -> tuple[dict, list[str]]:
-    funcs = [r for r in reqs if r.get("type") == "功能"]
+    # 分類失敗（未分類）的也納入檢查，避免 Step 5 失敗時缺口報告變成 0
+    funcs = [r for r in reqs if r.get("type") in ("功能", "未分類")]
     no_role = [r for r in funcs if not r.get("user_role", "").strip()]
     no_purpose = [r for r in funcs if not r.get("purpose", "").strip()]
     gap_ids = {r["id"] for r in no_role + no_purpose}
