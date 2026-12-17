@@ -1,23 +1,40 @@
-"""Groq API 呼叫：要求回傳 JSON，失敗自動重試。"""
+"""Groq API 呼叫：要求回傳 JSON，失敗自動重試。
+
+免費方案限制（每個模型）：每分鐘 8,000 tokens、每天 100 次請求。
+Groq 計算每分鐘 tokens 時會把「輸入＋最大輸出長度」都算進去，所以最大輸出長度不能設太大。
+"""
 import json
 import os
 import time
 
+import groq
 from groq import Groq
 
 MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
-# gpt-oss 會先「思考」再回答；思考太多會把輸出額度用完、JSON 被截斷，所以限制思考量並放大輸出上限
+# gpt-oss 會先「思考」再回答；思考太多會把輸出額度用完、JSON 被截斷，所以限制思考量
 REASONING = os.environ.get("GROQ_REASONING", "medium")
+MAX_OUTPUT = 4096
 
 
 def _client() -> Groq:
     # 金鑰從環境變數 GROQ_API_KEY 讀取（部署到 Streamlit Cloud 時放在 Secrets）
-    return Groq(api_key=os.environ.get("GROQ_API_KEY", "missing-key"))
+    return Groq(api_key=os.environ.get("GROQ_API_KEY", "missing-key"), max_retries=0)
 
 
-def chat_json(system: str, user: str, retries: int = 3, wait: float = 5.0) -> dict:
-    """送出提示並把回覆解析成 dict；遇到速率限制或格式錯誤就等待後重試。"""
+def _retry_after(e: Exception, default: float) -> float:
+    try:
+        return min(float(e.response.headers.get("retry-after", default)) + 1, 65)
+    except (AttributeError, TypeError, ValueError):
+        return default
+
+
+def chat_json(system: str, user: str, retries: int = 4) -> dict:
+    """送出提示並把回覆解析成 dict。
+    - 速率限制（429）：照 Groq 指定的秒數等待後重試
+    - JSON 沒寫完（400）：改用「少思考」模式重試一次
+    - 其他錯誤：等待 5、10、15 秒後重試"""
     last_err = None
+    effort = REASONING
     for attempt in range(retries):
         try:
             resp = _client().chat.completions.create(
@@ -26,11 +43,20 @@ def chat_json(system: str, user: str, retries: int = 3, wait: float = 5.0) -> di
                           {"role": "user", "content": user}],
                 response_format={"type": "json_object"},
                 temperature=0,
-                reasoning_effort=REASONING,
-                max_completion_tokens=8192,
+                reasoning_effort=effort,
+                max_completion_tokens=MAX_OUTPUT,
             )
             return json.loads(resp.choices[0].message.content)
-        except Exception as e:  # noqa: BLE001 - 任何錯誤都重試
+        except groq.RateLimitError as e:
             last_err = e
-            time.sleep(wait * (attempt + 1))
+            time.sleep(_retry_after(e, 20))
+        except groq.BadRequestError as e:
+            # 通常是「思考」用掉太多輸出額度，JSON 沒寫完 → 改成少思考再試；已經是少思考仍失敗就放棄
+            last_err = e
+            if effort == "low":
+                break
+            effort = "low"
+        except Exception as e:  # noqa: BLE001 - 其他錯誤也重試
+            last_err = e
+            time.sleep(5 * (attempt + 1))
     raise RuntimeError(f"LLM 呼叫失敗（重試 {retries} 次）：{last_err}")

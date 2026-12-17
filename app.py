@@ -3,6 +3,7 @@ import streamlit as st
 
 from core import storage
 from core.agent import RECORD_TYPES, run_steps_1_to_3, step0_plan
+from core.analysis import run_steps_4_to_6
 
 st.set_page_config(page_title="專案需求整理助手", page_icon="📋", layout="wide")
 st.title("📋 專案需求整理助手")
@@ -114,17 +115,67 @@ with tab_run:
                     st.markdown(f"- {pt}")
 
         reqs = res["requirements"]
-        n_ok = sum(r["status"] == "已驗證" for r in reqs)
-        st.markdown(f"### 需求清單（{len(reqs)} 條，已驗證 {n_ok}、待確認 {len(reqs) - n_ok}）")
-        st.dataframe(
-            [{"編號": r["id"], "描述": r.get("description", ""), "原文出處": r.get("quote", ""),
-              "驗證狀態": ("✅ " if r["status"] == "已驗證" else "⚠️ ") + r["status"],
-              "比對分數": r["match_score"], "使用者角色": r.get("user_role", ""),
-              "目的": r.get("purpose", "")} for r in reqs],
-            hide_index=True, width="stretch")
+        analyzed = "gap_report" in res
+        if not analyzed and st.button("Step 4–6：比對既有文件 → 分類 → 缺口檢查", type="primary"):
+            if not storage.list_docs(choice):
+                st.info("尚未上傳專案既有文件，所有需求都會標為「新增」")
+            with st.spinner("比對既有文件與方法知識庫中…（第一次會下載 embedding 模型，約需 1 分鐘）"):
+                res = run_steps_4_to_6(res, storage.list_docs(choice))
+                st.session_state.result = res
+            st.rerun()
 
-        if res["open_questions"]:
-            st.markdown("### 下次會議要確認的事")
-            for q in res["open_questions"]:
-                st.markdown(f"- {q.get('question', '')}　<small>（原文：{q.get('quote', '')}）</small>",
-                            unsafe_allow_html=True)
+        n_ok = sum(r["status"] == "已驗證" for r in reqs)
+        st.markdown(f"### 📋 需求清單（{len(reqs)} 條，已驗證 {n_ok}、待確認 {len(reqs) - n_ok}）")
+        rel_icon = {"新增": "🆕 新增", "重複": "🔁 重複", "衝突": "🔴 衝突"}
+        rows = []
+        for r in reqs:
+            row = {"編號": r["id"], "描述": r.get("description", "")}
+            if analyzed:
+                rel = rel_icon.get(r["relation"], r["relation"])
+                row["類型"] = r.get("type", "")
+                row["與既有文件"] = f"{rel}（{r['level']}）" if r.get("level") else rel
+            row.update({"原文出處": r.get("quote", ""),
+                        "驗證狀態": ("✅ " if r["status"] == "已驗證" else "⚠️ ") + r["status"],
+                        "使用者角色": r.get("user_role", ""), "目的": r.get("purpose", "")})
+            if analyzed:
+                row["缺口"] = "、".join(x for x in (r.get("gap", ""), "描述模糊" if r.get("vague") else "") if x)
+            rows.append(row)
+        st.dataframe(rows, hide_index=True, width="stretch")
+
+        if analyzed:
+            conflicts = [r for r in reqs if r["relation"] == "衝突"]
+            dups = [r for r in reqs if r["relation"] == "重複"]
+            st.markdown(f"### ⚠️ 衝突提醒（{len(conflicts)} 條）")
+            if not conflicts:
+                st.caption("沒有發現與既有文件衝突的需求")
+            for r in sorted(conflicts, key=lambda x: x["level"] != "確定"):
+                box = st.error if r["level"] == "確定" else st.warning
+                box(f"**{r['id']}「{r['description']}」與既有文件衝突（{r['level']}）**\n\n"
+                    f"依據片段：{r['ref']}\n\n說明：{r['reason']}")
+            if dups:
+                with st.expander(f"🔁 與既有文件重複（{len(dups)} 條）"):
+                    for r in dups:
+                        st.markdown(f"- **{r['id']}** {r['description']}　←　{r['ref']}")
+
+            g = res["gap_report"]
+            st.markdown("### 👤 使用者觀點缺口報告")
+            c1, c2, c3 = st.columns(3)
+            c1.metric("功能需求", g["n_func"])
+            c2.metric("未說明服務的使用者", g["n_no_role"])
+            c3.metric("未說明要解決的問題", g["n_no_purpose"])
+            st.caption(f"{g['n_func']} 項功能中，有 {g['n_no_role']} 項未說明服務的使用者、"
+                       f"{g['n_no_purpose']} 項未說明要解決的問題")
+
+        st.markdown("### ❓ 下次追問清單")
+        st.markdown("**沒有結論的討論**")
+        for q in res["open_questions"] or [{"question": "（無）", "quote": ""}]:
+            quote = f"　<small>（原文：{q['quote']}）</small>" if q.get("quote") else ""
+            st.markdown(f"- {q.get('question', '')}{quote}", unsafe_allow_html=True)
+        if analyzed:
+            g = res["gap_report"]
+            st.markdown("**模糊、無法驗收的需求**")
+            for q in g["vague"] or [{"id": "", "question": "（無）"}]:
+                st.markdown(f"- {q.get('id', '')} {q.get('question', '')}")
+            st.markdown("**缺少使用者觀點的需求**")
+            for q in g["gap_questions"] or [{"id": "", "question": "（無）"}]:
+                st.markdown(f"- {q.get('id', '')} {q.get('question', '')}")
