@@ -7,7 +7,7 @@
 - docs/*.md       專案既有文件（選填）
 
 會呼叫 API 的地方：流程版每案例約 10 次、對照組每案例 1 次。
-結果存在 eval/results/<案例>.json；流程版、對照組分別存檔，中斷後重跑會從沒完成的部分接著跑。
+結果存在 eval/results/<模型>/<案例>.json；流程版、對照組分別存檔，中斷後重跑會從沒完成的部分接著跑。
 加 --cached 只用已存的結果重算指標，不呼叫 API。
 """
 import json
@@ -17,12 +17,12 @@ from pathlib import Path
 
 from core.agent import run_steps_1_to_3, step0_plan
 from core.analysis import run_steps_4_to_6
-from core.llm import USAGE
+from core.llm import MODEL, USAGE
 from eval.baseline import run_baseline
 from eval.metrics import conflict_detection, parse_gold, requirement_scores
 
 CASES = Path("test_data/eval")
-OUT = Path("eval/results")
+OUT = Path("eval/results") / MODEL.split("/")[-1]  # 不同模型分開存，避免互相覆蓋
 
 
 def _load_case(case: Path):
