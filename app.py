@@ -2,6 +2,7 @@
 import streamlit as st
 
 from core import storage, ui
+from core.readers import read_upload
 from core.agent import RECORD_TYPES, run_steps_1_to_3, step0_plan
 from core.analysis import run_steps_4_to_6
 
@@ -12,16 +13,23 @@ ui.apply_style()
 ui.masthead("專案需求整理助手", "把會議紀錄整理成有出處的需求清單，並找出衝突與該追問的事")
 
 
-def read_upload(f) -> str:
-    return f.read().decode("utf-8", errors="ignore")
-
-
 # ---------- 側邊欄：選擇或建立專案 ----------
 with st.sidebar:
     st.header("專案")
     projects = storage.list_projects()
-    choice = st.selectbox("選擇專案", [NEW_PROJECT] + projects)
+    if "goto" in st.session_state:  # 建立或刪除專案後，直接切到指定的專案
+        st.session_state.project_choice = st.session_state.pop("goto")
+    choice = st.selectbox("選擇專案", [NEW_PROJECT] + projects, key="project_choice")
     st.caption("每個專案各自保存背景與既有文件。")
+    if choice != NEW_PROJECT:
+        with st.popover("刪除專案"):
+            st.write(f"確定要刪除「{choice}」嗎？專案背景和既有文件會一起刪除，無法復原。")
+            if st.button("確定刪除", type="primary"):
+                storage.delete_project(choice)
+                for k in ("step0", "plan_confirmed", "confirmed", "result", "record"):
+                    st.session_state.pop(k, None)
+                st.session_state.goto = NEW_PROJECT
+                st.rerun()
 
 if choice == NEW_PROJECT:
     st.subheader("建立新專案")
@@ -35,8 +43,7 @@ if choice == NEW_PROJECT:
             if not (name and product and users):
                 st.error("還缺欄位：專案名稱、產品是什麼、主要使用者是誰都要填。")
             else:
-                storage.create_project(name, product, users, notes)
-                st.success("專案已建立，請從左側選擇它。")
+                st.session_state.goto = storage.create_project(name, product, users, notes)
                 st.rerun()
     st.stop()
 
@@ -57,12 +64,19 @@ with tab_bg:
 
 # ---------- 既有文件 ----------
 with tab_docs:
-    st.caption("舊需求清單、名詞定義、業務規則（txt / md）。新需求會跟這些文件比對，找出重複與衝突。")
-    files = st.file_uploader("上傳文件", type=["txt", "md"], accept_multiple_files=True)
+    st.caption("舊需求清單、名詞定義、業務規則（txt / md / csv / docx / pdf）。新需求會跟這些文件比對，找出重複與衝突。")
+    files = st.file_uploader("上傳文件", type=["txt", "md", "csv", "docx", "pdf"], accept_multiple_files=True)
     if files and st.button("儲存文件"):
+        saved = 0
         for f in files:
-            storage.save_doc(choice, f.name, read_upload(f))
-        st.success(f"已儲存 {len(files)} 份文件。")
+            text = read_upload(f)
+            if text.strip():
+                storage.save_doc(choice, f.name, text)
+                saved += 1
+            else:
+                st.warning(f"「{f.name}」讀不到文字（可能是掃描成圖片的 PDF），沒有儲存。")
+        if saved:
+            st.success(f"已儲存 {saved} 份文件。")
     docs = storage.list_docs(choice)
     if not docs:
         st.markdown('<div class="entries"><div class="empty">還沒有文件。沒有文件時，所有需求都會標為「新增」。'
@@ -80,10 +94,12 @@ with tab_run:
     done = 3 if analyzed else 2 if res else 1 if confirmed else 0
     ui.stages(current=min(done + 1, 3), done=done)
 
-    up = st.file_uploader("上傳紀錄（txt / md）", type=["txt", "md"], key="record_file")
+    up = st.file_uploader("上傳紀錄（txt / md / csv / docx / pdf）", type=["txt", "md", "csv", "docx", "pdf"], key="record_file")
     pasted = st.text_area("或直接貼上紀錄", height=200,
                           placeholder="貼上需求會議、利害關係人訪談或使用者訪談的紀錄")
     record = read_upload(up) if up else pasted
+    if up and not record.strip():
+        st.warning(f"「{up.name}」讀不到文字（可能是掃描成圖片的 PDF），請改用複製貼上。")
 
     if st.button("擬定整理計畫", type="primary", disabled=not record.strip()):
         plan = None

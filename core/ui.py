@@ -95,7 +95,7 @@ h3 { font-size: 1.12rem !important; font-weight: 700 !important; margin-top: 1.6
 .empty { color: var(--ink-soft); padding: .8rem .2rem; border-bottom: 1px solid var(--rule); }
 .lead { font-size: 1.02rem; line-height: 1.7; max-width: 72ch; margin: .2rem 0 .8rem; }
 .lead b { color: var(--red-ink); }
-.note { border: 1px solid var(--rule); background: #fff; border-radius: 4px; padding: .7rem .9rem; color: var(--ink); max-width: 72ch; line-height: 1.6; }
+.note { border: 1px solid var(--rule); background: #fff; border-radius: 4px; padding: .7rem .9rem; color: var(--ink); line-height: 1.6; }
 .note span { color: var(--ink-soft); }
 @media (max-width: 640px) {
   .entry { grid-template-columns: 1fr; }

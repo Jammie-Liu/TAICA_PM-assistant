@@ -52,3 +52,8 @@ def list_docs(name: str) -> dict[str, str]:
 
 def background_text(p: dict) -> str:
     return f"產品：{p['product']}\n主要使用者：{p['users']}\n其他補充：{p['notes'] or '（無）'}"
+
+
+def delete_project(name: str) -> None:
+    import shutil
+    shutil.rmtree(_path(name), ignore_errors=True)
